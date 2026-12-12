@@ -155,14 +155,21 @@
     return "Sem reunião agendada";
   }
 
+  function dataIsoSimples(raw) {
+    var m = String(raw || "").match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : "";
+  }
+
   function cadastroEfetivo(db, p) {
     if (!p) return "";
-    if (p.criadoEm) return String(p.criadoEm);
+    var criado = dataIsoSimples(p.criadoEm);
+    if (criado) return criado;
     var ds = [];
-    db.presencas.forEach(function (pr) { if (pr.participanteId === p.id && pr.data) ds.push(pr.data); });
-    db.justificativas.forEach(function (j) { if (j.participanteId === p.id && j.data) ds.push(j.data); });
+    db.presencas.forEach(function (pr) { if (pr.participanteId === p.id && pr.data) ds.push(dataIsoSimples(pr.data)); });
+    db.justificativas.forEach(function (j) { if (j.participanteId === p.id && j.data) ds.push(dataIsoSimples(j.data)); });
     if (ds.length) {
-      ds.sort();
+      ds = ds.filter(Boolean).sort();
+      if (!ds.length) return hojeStr();
       return ds[0];
     }
     return hojeStr();
@@ -170,7 +177,7 @@
 
   function getJustificativa(db, partId, iso) {
     for (var i = 0; i < db.justificativas.length; i++) {
-      if (db.justificativas[i].participanteId === partId && db.justificativas[i].data === iso) {
+      if (db.justificativas[i].participanteId === partId && dataIsoSimples(db.justificativas[i].data) === iso) {
         return db.justificativas[i];
       }
     }
@@ -179,7 +186,7 @@
 
   function getObsDia(db, partId, iso) {
     for (var i = 0; i < db.observacoesDia.length; i++) {
-      if (db.observacoesDia[i].participanteId === partId && db.observacoesDia[i].data === iso) {
+      if (db.observacoesDia[i].participanteId === partId && dataIsoSimples(db.observacoesDia[i].data) === iso) {
         return db.observacoesDia[i].texto || "";
       }
     }
@@ -204,7 +211,7 @@
     var extra = isExtraMeetingDay(db, iso);
     var reuniao = meetingNameForDay(db, iso);
 
-    if (cad && iso < cad && !pres.length && !just && !isRetroactiveRuleActive(db, iso)) {
+    if (cad && iso < cad) {
       return { cor: "cinza", label: "Sem cadastro", short: "n/c", pres: [], just: null, obsDia: "", reuniao: reuniao };
     }
 
@@ -242,25 +249,24 @@
 
   function registrosUnificados(db) {
     var out = [], validos = {}, hoje = hojeStr();
-    var hasConfig = !!(db.preferencias && Array.isArray(db.preferencias.historicoAjustes) && db.preferencias.historicoAjustes.some(function (h) { return h.tipo === "configuracao"; }));
-    var mesIni = hoje.slice(0, 7) + "-01";
-    var extraDates = Object.keys((db.preferencias && db.preferencias.datasExcecao) || {});
 
     db.participantes.forEach(function (p) { validos[p.id] = cadastroEfetivo(db, p) || "0000-00-00"; });
     db.presencas.forEach(function (pr) {
-      if (validos[pr.participanteId] && pr.data < validos[pr.participanteId] && !isRetroactiveRuleActive(db, pr.data)) return;
+      var dataRegistro = dataIsoSimples(pr.data);
+      if (validos[pr.participanteId] && dataRegistro && dataRegistro < validos[pr.participanteId]) return;
       out.push({
-        kind: "presenca", id: pr.id, data: pr.data, hora: pr.hora || "", participanteId: pr.participanteId,
+        kind: "presenca", id: pr.id, data: dataRegistro || pr.data, hora: pr.hora || "", participanteId: pr.participanteId,
         codigo: pr.codigo || "", responsavel: respNome(pr),
         reuniao: pr.reuniao || db.preferencias.nomeReuniao || "",
-        status: isScheduledMeetingDay(db, pr.data) ? "Presença confirmada" : "Presença em dia extra",
+        status: isScheduledMeetingDay(db, dataRegistro || pr.data) ? "Presença confirmada" : "Presença em dia extra",
         just: null, obs: getObsDia(db, pr.participanteId, pr.data)
       });
     });
     db.justificativas.forEach(function (j) {
-      if (validos[j.participanteId] && j.data < validos[j.participanteId] && !isRetroactiveRuleActive(db, j.data)) return;
+      var dataRegistro = dataIsoSimples(j.data);
+      if (validos[j.participanteId] && dataRegistro && dataRegistro < validos[j.participanteId]) return;
       out.push({
-        kind: "justificativa", id: j.id, data: j.data, hora: j.hora || "", participanteId: j.participanteId,
+        kind: "justificativa", id: j.id, data: dataRegistro || j.data, hora: j.hora || "", participanteId: j.participanteId,
         codigo: j.codigo || "", responsavel: respNome(j),
         reuniao: j.reuniao || db.preferencias.nomeReuniao || "",
         status: "Justificativa", just: j.texto || "", obs: getObsDia(db, j.participanteId, j.data)
@@ -271,13 +277,11 @@
     out.forEach(function (r) { if (r.kind !== "falta") seen[r.participanteId + "|" + r.data] = 1; });
     db.participantes.forEach(function (p) {
       var start = validos[p.id] || cadastroEfetivo(db, p) || hoje;
-      if (hasConfig && mesIni < start) start = mesIni;
-      extraDates.forEach(function (dt) { if (dt < start && isRetroactiveRuleActive(db, dt)) start = dt; });
       var d = parseDataLocal(start), fim = parseDataLocal(hoje);
       for (; d <= fim; d.setDate(d.getDate() + 1)) {
         var iso = hojeStr(d);
         if (!isScheduledMeetingDay(db, iso) || seen[p.id + "|" + iso]) continue;
-        if (iso < validos[p.id] && !isRetroactiveRuleActive(db, iso)) continue;
+        if (iso < validos[p.id]) continue;
         out.push({
           kind: "falta", id: "falta|" + p.id + "|" + iso, data: iso, hora: "", participanteId: p.id,
           codigo: p.codigo || "", responsavel: "—", reuniao: db.preferencias.nomeReuniao || "",

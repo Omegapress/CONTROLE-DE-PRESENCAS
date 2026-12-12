@@ -89,15 +89,6 @@
 
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#166e46";
-    ctx.fillRect(0, 0, W, 118);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 28px system-ui,-apple-system,sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("CONTROLE DE PRESENÇA", W / 2, 56);
-    ctx.font = "600 18px system-ui,-apple-system,sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,.88)";
-    ctx.fillText((part.tribo || "") + (part.nacao ? " · " + part.nacao : ""), W / 2, 92);
 
     function drawRest() {
       ctx.fillStyle = "#16211a";
@@ -108,10 +99,10 @@
         if (!line2 && (line1 + " " + w).trim().length <= 24) line1 = (line1 + " " + w).trim();
         else line2 = (line2 + " " + w).trim();
       });
-      ctx.fillText(line1, W / 2, 344);
-      if (line2) ctx.fillText(line2, W / 2, 382);
+      ctx.fillText(line1, W / 2, 336);
+      if (line2) ctx.fillText(line2, W / 2, 374);
 
-      var qrY = line2 ? 416 : 390, qrBox = 370;
+      var qrY = line2 ? 416 : 378, qrBox = 370;
       ctx.fillStyle = "#ffffff";
       ctx.strokeStyle = "#dde3dd";
       ctx.lineWidth = 3;
@@ -139,6 +130,9 @@
       ctx.fillStyle = "#166e46";
       ctx.font = "700 34px ui-monospace,Menlo,Consolas,monospace";
       ctx.fillText(part.codigo, W / 2, qrY + qrBox + 62);
+      ctx.fillStyle = "#526157";
+      ctx.font = "600 20px system-ui,-apple-system,sans-serif";
+      ctx.fillText([part.tribo, part.nacao].filter(Boolean).join(" · "), W / 2, 918);
 
       var a = document.createElement("a");
       a.download = "carteirinha-" + part.codigo + ".png";
@@ -149,30 +143,43 @@
       toast("Carteirinha de " + part.nome + " baixada.");
     }
 
-    var cx = W / 2, cy = 224, rad = 76;
-    if (part.foto) {
-      var im = new Image();
-      im.onload = function () {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        ctx.clip();
-        var sc = Math.max((rad * 2) / im.width, (rad * 2) / im.height);
-        var dw = im.width * sc, dh = im.height * sc;
-        ctx.drawImage(im, cx - dw / 2, cy - dh / 2, dw, dh);
-        ctx.restore();
-        ctx.strokeStyle = "#dde3dd";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        ctx.stroke();
+    var cx = W / 2, cy = 232, rad = 64;
+    var logo = new Image();
+    logo.onload = function () {
+      var maxW = 190, maxH = 150;
+      var scale = Math.min(maxW / logo.width, maxH / logo.height);
+      var logoW = logo.width * scale, logoH = logo.height * scale;
+      ctx.drawImage(logo, (W - logoW) / 2, 8, logoW, logoH);
+      drawParticipantPhoto();
+    };
+    logo.onerror = drawParticipantPhoto;
+    logo.src = new URL("img/WhatsApp Image 2026-12-11 at 17.58.38 (1).jpeg", document.baseURI).href;
+
+    function drawParticipantPhoto() {
+      if (part.foto) {
+        var im = new Image();
+        im.onload = function () {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.clip();
+          var sc = Math.max((rad * 2) / im.width, (rad * 2) / im.height);
+          var dw = im.width * sc, dh = im.height * sc;
+          ctx.drawImage(im, cx - dw / 2, cy - dh / 2, dw, dh);
+          ctx.restore();
+          ctx.strokeStyle = "#dde3dd";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.stroke();
+          drawRest();
+        };
+        im.onerror = function () { drawInitials(); drawRest(); };
+        im.src = part.foto;
+      } else {
+        drawInitials();
         drawRest();
-      };
-      im.onerror = function () { drawInitials(); drawRest(); };
-      im.src = part.foto;
-    } else {
-      drawInitials();
-      drawRest();
+      }
     }
 
     function drawInitials() {
