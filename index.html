@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Controle de Presença</title>
+<link rel="stylesheet" href="FRONTEND/css/styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qr-scanner/1.4.2/qr-scanner.legacy.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+</head>
+<body>
+
+<!-- MENU INICIAL -->
+<div class="wrap" id="homeView">
+  <div class="home-box">
+    <h1>Controle de Presença</h1>
+    <p class="sub">Escolha como deseja acessar.</p>
+    <div class="home-actions">
+      <button class="btn btn-primary" id="btnGoReader" type="button">Registrar Presença</button>
+      <button class="btn btn-ghost" id="btnGoAdmin" type="button">Administrador</button>
+      <button class="btn btn-ghost btn-sm" id="btnConfigSupabase" type="button">Configurar Banco (Supabase)</button>
+    </div>
+    <p style="text-align:center;margin:16px 0 0"><span class="pill" id="homeConnPill">Verificando conexão...</span></p>
+  </div>
+</div>
+
+<!-- REGISTRAR PRESENÇA (QR + JUSTIFICATIVAS + REDE/IP/GPS) -->
+<div class="wrap" id="readerView" hidden>
+  <div class="reader-box">
+    <div class="topbar" style="margin-bottom:10px">
+      <div>
+        <h1>Registrar Presença</h1>
+        <div class="sub" id="readerMeetingSub">Controle de Presença · bloqueio fixo de 6s por código</div>
+      </div>
+      <div class="nav-bar-top">
+        <button class="btn btn-ghost btn-sm" id="btnReaderHome" type="button">← Menu inicial</button>
+        <button class="btn btn-ghost btn-sm" id="btnReaderToAdmin" type="button">Administrador</button>
+      </div>
+    </div>
+
+    <div class="net-status-bar" id="readerNetBar"></div>
+
+    <div class="tabs" role="tablist" style="margin-bottom:12px">
+      <button class="tab" role="tab" id="tabRegLeitura" aria-selected="true" type="button">Presença</button>
+      <button class="tab" role="tab" id="tabRegJust" aria-selected="false" type="button">Justificativas</button>
+    </div>
+
+    <label for="readerResp">Responsável pela presença *</label>
+    <input id="readerResp" placeholder="Informe o responsável (obrigatório)" required>
+
+    <!-- ABA PRESENÇA -->
+    <div id="panelRegLeitura">
+      <div class="cam-frame">
+        <video id="readerVideo" playsinline muted></video>
+        <div class="cam-guide" id="readerGuide" hidden></div>
+        <div class="cam-ph" id="readerPh"><span>Câmera pronta. Toque em <strong>Abrir câmera</strong> para ler QR Codes ao vivo.</span></div>
+      </div>
+      <canvas id="readerCanvas" hidden></canvas>
+
+      <div class="row-actions" style="justify-content:flex-start;margin-top:12px">
+        <button class="btn btn-primary btn-sm" id="btnStartCam" type="button">Abrir câmera</button>
+        <button class="btn btn-ghost btn-sm" id="btnStopCam" type="button" hidden>Parar câmera</button>
+        <label class="btn btn-ghost btn-sm" for="readerImgFile">Enviar foto do QR</label>
+        <input class="file-input-hidden" id="readerImgFile" type="file" accept="image/*">
+      </div>
+
+      <div class="code-entry">
+        <input id="manualCodeInput" placeholder="Digite o código (ex.: PRES-0001)" autocomplete="off">
+        <button class="btn btn-primary btn-sm" id="btnSubmitCode" type="button">Registrar</button>
+      </div>
+    </div>
+
+    <!-- ABA JUSTIFICATIVAS -->
+    <div id="panelRegJust" hidden>
+      <label for="justPartSelect">Participante *</label>
+      <select id="justPartSelect"></select>
+
+      <label for="justTexto">Justificativa *</label>
+      <textarea id="justTexto" placeholder="Descreva o motivo da justificativa..."></textarea>
+
+      <button class="btn btn-amber btn-block" id="btnSalvarJustReader" type="button">Salvar Justificativa</button>
+    </div>
+
+    <div class="confirm-banner" id="readerConfirm" hidden></div>
+
+    <div class="recent-list">
+      <h3>Últimos registros desta sessão</h3>
+      <div id="recentListBox"></div>
+    </div>
+  </div>
+</div>
+
+<!-- LOGIN ADMINISTRADOR -->
+<div class="wrap" id="loginView" hidden>
+  <div class="login-box">
+    <div class="topbar" style="margin-bottom:10px">
+      <h1>Administrador</h1>
+      <button class="btn btn-ghost btn-sm" id="btnLoginHome" type="button">← Menu inicial</button>
+    </div>
+    <p class="sub">Autenticação segura validada no banco de dados.</p>
+    <form id="loginForm" novalidate>
+      <label for="loginUser">Usuário</label>
+      <input id="loginUser" autocomplete="username" placeholder="Usuário administrador">
+      <label for="loginPass">Senha</label>
+      <input id="loginPass" type="password" autocomplete="current-password" placeholder="••••••••">
+      <div class="err" id="loginErr">Usuário ou senha incorretos.</div>
+      <button class="btn btn-primary btn-block" id="btnLoginSubmit" type="submit">Entrar</button>
+      <button class="btn btn-ghost btn-block" style="margin-top:8px" id="btnLoginToReader" type="button">Registrar Presença</button>
+      <button class="btn btn-ghost btn-block btn-sm" style="margin-top:8px" id="btnLoginConfigSupabase" type="button">Configurar Banco (Supabase)</button>
+    </form>
+  </div>
+</div>
+
+<!-- ÁREA ADMINISTRATIVA -->
+<div class="wrap" id="appView" hidden>
+  <div class="topbar">
+    <div>
+      <h1>Presenças</h1>
+      <div class="sub"><span id="adminUserBadge">ADMINISTRADOR</span> · <span class="pill" style="vertical-align:middle" id="topReuniaoPill">Reunião Geral</span></div>
+    </div>
+    <div class="nav-bar-top">
+      <button class="btn btn-ghost btn-sm" id="btnAdminHome" type="button">← Menu inicial</button>
+      <button class="btn btn-ghost btn-sm" id="btnAdminToReader" type="button">Registrar Presença</button>
+      <button class="btn btn-ghost btn-sm" id="btnLogout" type="button">Sair</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b id="stTotal">0</b><span>Participantes</span></div>
+    <div class="stat"><b id="stHoje">0</b><span>Presenças hoje</span></div>
+    <div class="stat"><b id="stPresentesHoje">0</b><span>Presentes hoje</span></div>
+    <div class="stat"><b id="stPres">0</b><span>Total de presenças</span></div>
+    <div class="stat"><b id="stMediaPart">0.0</b><span>Média/participante</span></div>
+    <div class="stat"><b id="stTribos">0</b><span>Tribos</span></div>
+    <div class="stat"><b id="stNacoes">0</b><span>Nações</span></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tabPart" aria-selected="true" type="button">Participantes</button>
+    <button class="tab" role="tab" id="tabSemana" aria-selected="false" type="button">Planilha semanal</button>
+    <button class="tab" role="tab" id="tabMensal" aria-selected="false" type="button">Planilha mensal</button>
+    <button class="tab" role="tab" id="tabPres" aria-selected="false" type="button">Presenças</button>
+    <button class="tab" role="tab" id="tabPref" aria-selected="false" type="button" hidden>Preferências</button>
+  </div>
+
+  <!-- ABA PARTICIPANTES -->
+  <section id="panelPart">
+    <div class="toolbar">
+      <div class="field"><label for="buscaPart">Buscar</label><input id="buscaPart" placeholder="Nome ou código"></div>
+      <div class="field" style="flex:0 1 170px"><label for="filtroTribo">Tribo</label><select id="filtroTribo"><option value="">Todas</option></select></div>
+      <div class="field" style="flex:0 1 170px"><label for="filtroNacaoPart">Nação</label><select id="filtroNacaoPart"><option value="">Todas</option></select></div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btnNovo" type="button">+ Novo</button>
+        <button class="btn btn-ghost" id="btnImprimirTodos" type="button">Carteirinhas</button>
+        <button class="btn btn-ghost" id="btnGoPref" type="button">Preferências</button>
+      </div>
+    </div>
+    <div class="plist" id="plist"></div>
+    <div class="empty" id="partEmpty" hidden>Nenhum participante cadastrado. Toque em <strong>+ Novo</strong> para cadastrar.</div>
+  </section>
+
+  <!-- ABA PLANILHA SEMANAL -->
+  <section id="panelSemana" hidden>
+    <div class="week-nav">
+      <button class="btn btn-ghost btn-sm" id="btnSemanaAnt" type="button">← Anterior</button>
+      <button class="btn btn-ghost btn-sm" id="btnSemanaHoje" type="button">Hoje</button>
+      <button class="btn btn-ghost btn-sm" id="btnSemanaProx" type="button">Próxima →</button>
+      <span class="wk-title" id="semanaTitulo"></span>
+      <span class="wk-arrows">
+        <button class="wk-arrow" id="btnSemanaPrevArrow" type="button" aria-label="Semana anterior">&#9664;</button>
+        <button class="wk-arrow" id="btnSemanaNextArrow" type="button" aria-label="Próxima semana">&#9654;</button>
+      </span>
+    </div>
+    <div class="toolbar">
+      <div class="field"><label for="buscaSemana">Buscar</label><input id="buscaSemana" placeholder="Nome ou código"></div>
+      <div class="field" style="flex:0 1 145px"><label for="filtroTriboSemana">Tribo</label><select id="filtroTriboSemana"><option value="">Todas</option></select></div>
+      <div class="field" style="flex:0 1 145px"><label for="filtroNacaoSemana">Nação</label><select id="filtroNacaoSemana"><option value="">Todas</option></select></div>
+      <div class="field" style="flex:0 1 160px"><label for="filtroRespSemana">Responsável</label><select id="filtroRespSemana"><option value="">Todos</option></select></div>
+      <div class="field" style="flex:0 1 175px">
+        <label for="filtroCorSemana">Status / Cor</label>
+        <select id="filtroCorSemana">
+          <option value="">Todas as cores</option>
+          <option value="verde">Verde (Presença confirmada)</option>
+          <option value="vermelho">Vermelho (Não deu presença)</option>
+          <option value="amarelo">Amarelo (Justificativa)</option>
+          <option value="azul">Azul (Presença fora da reunião)</option>
+          <option value="laranja">Laranja (Justif. fora da reunião)</option>
+          <option value="vinho">Vinho (Falta fora da reunião)</option>
+          <option value="cinza">Cinza (Futuro / Sem cadastro)</option>
+          <option value="branco">Branco (Não é dia de reunião)</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btnExcelSemana" type="button">Excel</button>
+        <button class="btn btn-ghost" id="btnCsvSemana" type="button">CSV</button>
+        <button class="btn btn-ghost" id="btnPdfSemana" type="button">PDF</button>
+      </div>
+    </div>
+    <div id="resumoRespWrap"><div class="resp-cards" id="resumoRespSemana"></div></div>
+    <div class="legend">
+      <span><i class="dot dot-verde"></i> Verde (Presença)</span>
+      <span><i class="dot dot-vermelho"></i> Vermelho (Falta)</span>
+      <span><i class="dot dot-amarelo"></i> Amarelo (Justificativa)</span>
+      <span><i class="dot dot-azul"></i> Azul (Presença dia extra)</span>
+      <span><i class="dot dot-laranja"></i> Laranja (Justif. dia extra)</span>
+      <span><i class="dot dot-vinho"></i> Vinho (Falta dia extra)</span>
+      <span><i class="dot dot-cinza"></i> Cinza (Futuro / Sem cad.)</span>
+      <span><i class="dot dot-branco"></i> Branco (Sem reunião)</span>
+    </div>
+    <div class="week-scroll">
+      <table class="week-table"><thead id="semanaHead"></thead><tbody id="semanaBody"></tbody><tfoot id="semanaFoot"></tfoot></table>
+    </div>
+    <div class="semana-cards" id="semanaCards"></div>
+    <div class="empty" id="semanaEmpty" hidden>Nenhum participante encontrado para os filtros selecionados.</div>
+  </section>
+
+  <!-- ABA PLANILHA MENSAL -->
+  <section id="panelMensal" hidden>
+    <div class="month-nav">
+      <button class="btn btn-ghost btn-sm" id="btnMesAnt" type="button">← Mês anterior</button>
+      <button class="btn btn-ghost btn-sm" id="btnMesHoje" type="button">Mês atual</button>
+      <button class="btn btn-ghost btn-sm" id="btnMesProx" type="button">Próximo mês →</button>
+      <span class="wk-title" id="mensalTitulo"></span>
+      <span class="wk-arrows">
+        <button class="wk-arrow" id="btnMesPrevArrow" type="button" aria-label="Mês anterior">&#9664;</button>
+        <button class="wk-arrow" id="btnMesNextArrow" type="button" aria-label="Próximo mês">&#9654;</button>
+      </span>
+    </div>
+    <div class="toolbar">
+      <div class="field" style="flex:0 1 160px"><label for="filtroMesAno">Mês / Ano</label><input id="filtroMesAno" type="month"></div>
+      <div class="field" style="flex:0 1 145px"><label for="filtroTriboMensal">Tribo</label><select id="filtroTriboMensal"><option value="">Todas</option></select></div>
+      <div class="field" style="flex:0 1 145px"><label for="filtroNacaoMensal">Nação</label><select id="filtroNacaoMensal"><option value="">Todas</option></select></div>
+      <div class="field" style="flex:1 1 170px"><label for="filtroPartMensal">Participante</label><select id="filtroPartMensal"><option value="">Todos</option></select></div>
+      <div class="field" style="flex:1 1 170px"><label for="filtroRespMensal">Responsável</label><select id="filtroRespMensal"><option value="">Todos</option></select></div>
+      <div class="field" style="flex:0 1 175px">
+        <label for="filtroCorMensal">Status / Cor</label>
+        <select id="filtroCorMensal">
+          <option value="">Todas as cores</option>
+          <option value="verde">Verde (Presença confirmada)</option>
+          <option value="vermelho">Vermelho (Não deu presença)</option>
+          <option value="amarelo">Amarelo (Justificativa)</option>
+          <option value="azul">Azul (Presença fora da reunião)</option>
+          <option value="laranja">Laranja (Justif. fora da reunião)</option>
+          <option value="vinho">Vinho (Falta fora da reunião)</option>
+          <option value="cinza">Cinza (Futuro / Sem cadastro)</option>
+          <option value="branco">Branco (Não é dia de reunião)</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btnExcelMensal" type="button">Excel</button>
+        <button class="btn btn-ghost" id="btnCsvMensal" type="button">CSV</button>
+        <button class="btn btn-ghost" id="btnPdfMensal" type="button">PDF</button>
+      </div>
+    </div>
+    <div class="teams-cal" id="mensalGrid"></div>
+    <div class="empty" id="mensalEmpty" hidden>Nenhum participante corresponde aos filtros selecionados.</div>
+  </section>
+
+  <!-- ABA PRESENÇAS -->
+  <section id="panelPres" hidden>
+    <div class="toolbar">
+      <div class="field"><label for="buscaPres">Buscar</label><input id="buscaPres" placeholder="Nome ou código"></div>
+      <div class="field" style="flex:0 1 145px"><label for="filtroDe">De</label><input id="filtroDe" type="date"></div>
+      <div class="field" style="flex:0 1 145px"><label for="filtroAte">Até</label><input id="filtroAte" type="date"></div>
+      <div class="field" style="flex:0 1 150px"><label for="filtroTriboPres">Tribo</label><select id="filtroTriboPres"><option value="">Todas</option></select></div>
+      <div class="field" style="flex:0 1 150px"><label for="filtroNacaoPres">Nação</label><select id="filtroNacaoPres"><option value="">Todas</option></select></div>
+      <div class="field" style="flex:0 1 160px"><label for="filtroResp">Responsável</label><select id="filtroResp"><option value="">Todos</option></select></div>
+      <div class="field" style="flex:0 1 190px"><label for="filtroStatusPres">Status / Tipo</label><select id="filtroStatusPres"><option value="">Todos os cenários</option><option value="Presença confirmada">Presenças confirmadas</option><option value="Presença em dia extra">Presenças em dia extra</option><option value="Justificativa">Justificativas</option><option value="Falta">Faltas</option></select></div>
+      <div class="actions">
+        <button class="btn btn-ghost" id="btnLimparFiltrosPres" type="button">Limpar filtros</button>
+        <button class="btn btn-primary" id="btnManual" type="button">+ Manual</button>
+        <button class="btn btn-primary" id="btnExcelPres" type="button">Excel</button>
+        <button class="btn btn-ghost" id="btnCsvPres" type="button">CSV</button>
+        <button class="btn btn-ghost" id="btnPdfPres" type="button">PDF</button>
+      </div>
+    </div>
+    <p id="presResumo" style="color:var(--muted);margin:0 0 10px;font-size:.9rem"></p>
+    <div class="table-scroll pres-table-wrap">
+      <table>
+        <thead><tr><th>Data</th><th>Hora</th><th>Participante</th><th>Código</th><th>Tribo</th><th>Responsável</th><th>Status / Tipo</th><th>No dia</th><th></th></tr></thead>
+        <tbody id="presBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="presEmpty" hidden>Nenhum registro encontrado.</div>
+  </section>
+
+  <!-- ABA PREFERÊNCIAS -->
+  <section id="panelPref" hidden>
+    <div class="topbar" style="margin-bottom:10px">
+      <div>
+        <h2>Preferências do Sistema</h2>
+        <div class="sub">Configurações gerais, usuários administrativos e registros de rede.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btnVoltarPartPref" type="button">← Voltar para Participantes</button>
+    </div>
+
+    <div class="subtabs" role="tablist">
+      <button class="subtab" role="tab" id="subTabReunioes" aria-selected="true" type="button">Reuniões</button>
+      <button class="subtab" role="tab" id="subTabAjustes" aria-selected="false" type="button">Ajustes de Reunião</button>
+      <button class="subtab" role="tab" id="subTabCadastros" aria-selected="false" type="button">Nações e Tribos</button>
+      <button class="subtab" role="tab" id="subTabUsuarios" aria-selected="false" type="button">Usuários (CRUD)</button>
+      <button class="subtab" role="tab" id="subTabRede" aria-selected="false" type="button">Rede e Localização</button>
+    </div>
+
+    <!-- SUBABA REUNIÕES -->
+    <div id="subPanelReunioes">
+      <div class="pref-card">
+        <h3>Configuração da Reunião Semanal</h3>
+        <div class="form-grid">
+          <div class="full">
+            <label for="prefNomeReuniao">Nome da reunião *</label>
+            <input id="prefNomeReuniao" maxlength="120" placeholder="Ex.: Reunião Semanal de Célula">
+          </div>
+          <div>
+            <label for="prefDiaSemana">Dia da semana da reunião</label>
+            <select id="prefDiaSemana">
+              <option value="1">Segunda-feira</option><option value="2">Terça-feira</option><option value="3">Quarta-feira</option>
+              <option value="4">Quinta-feira</option><option value="5">Sexta-feira</option><option value="6">Sábado</option><option value="0">Domingo</option>
+            </select>
+          </div>
+          <div>
+            <label for="prefRepetir">Periodicidade</label>
+            <select id="prefRepetir">
+              <option value="sim">Sim — repetir no mesmo dia da semana</option>
+              <option value="nao">Não — apenas semanas específicas</option>
+            </select>
+          </div>
+          <div class="full" style="margin-top:12px">
+            <button class="btn btn-primary" style="width:100%" id="btnSalvarPrefReuniao" type="button">Salvar Configuração de Reunião</button>
+          </div>
+        </div>
+      </div>
+      <div class="pref-card"><h3>Histórico de alterações da reunião</h3><div id="prefConfiguracoesHistorico"></div></div>
+    </div>
+
+    <!-- SUBABA AJUSTES -->
+    <div id="subPanelAjustes" hidden>
+      <div class="pref-card">
+        <h3>Ajustes de Reunião</h3>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:700;margin-top:10px">
+          <input id="prefAjusteTodos" type="checkbox" style="width:auto;min-height:auto"> Selecionar todos os dias azuis
+        </label>
+        <div class="ajuste-dias-azuis" id="prefAjusteDiasAzuis"></div>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:700;margin-top:14px">
+          <input id="prefAjusteDataLivre" type="checkbox" style="width:auto;min-height:auto"> Adicionar uma data livre (somente retroativa)
+        </label>
+        <div style="margin-top:8px">
+          <label for="prefAjusteDataLivreValor">Data livre</label>
+          <input id="prefAjusteDataLivreValor" type="date" disabled>
+        </div>
+        <div class="row-actions" style="justify-content:flex-start">
+          <button class="btn btn-primary" id="btnAplicarAjusteData" type="button">Adicionar ajuste</button>
+        </div>
+      </div>
+      <div class="pref-card"><h3>Histórico de ajustes aplicados</h3><div id="prefAjustesHistorico"></div></div>
+    </div>
+
+    <!-- SUBABA CADASTROS BASE -->
+    <div id="subPanelCadastros" hidden>
+      <div class="form-grid">
+        <div class="pref-card">
+          <h3>Tribos Cadastradas</h3>
+          <div class="code-entry">
+            <input id="novaTriboInput" placeholder="Nome da tribo (ex.: Judá)">
+            <button class="btn btn-primary btn-sm" id="btnAddTribo" type="button">Adicionar</button>
+          </div>
+          <div class="tag-list" id="listaTribosPref"></div>
+        </div>
+        <div class="pref-card">
+          <h3>Nações Cadastradas</h3>
+          <div class="code-entry">
+            <input id="novaNacaoInput" placeholder="Nome da nação (ex.: Brasil)">
+            <button class="btn btn-primary btn-sm" id="btnAddNacao" type="button">Adicionar</button>
+          </div>
+          <div class="tag-list" id="listaNacoesPref"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUBABA USUÁRIOS (CRUD) -->
+    <div id="subPanelUsuarios" hidden>
+      <div class="pref-card">
+        <h3 id="usrFormTitle">Novo Usuário Administrador</h3>
+        <form id="formUsuarioAdmin" novalidate>
+          <div class="form-grid">
+            <div>
+              <label for="usrNome">Usuário *</label>
+              <input id="usrNome" placeholder="Ex.: LIDER01" autocomplete="off" required>
+            </div>
+            <div>
+              <label for="usrSenha">Senha *</label>
+              <input id="usrSenha" type="password" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
+            </div>
+            <div>
+              <label for="usrAtivo">Status</label>
+              <select id="usrAtivo">
+                <option value="true">Ativo</option>
+                <option value="false">Inativo</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:end;gap:8px;margin-top:12px">
+              <button class="btn btn-primary" type="submit" style="flex:1">Salvar Usuário</button>
+              <button class="btn btn-ghost" type="button" id="btnUsrCancelar" hidden>Cancelar</button>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="pref-card">
+        <h3>Usuários Administradores Cadastrados</h3>
+        <div id="listaUsuariosAdmin"></div>
+      </div>
+    </div>
+
+    <!-- SUBABA REDE E LOCALIZAÇÃO -->
+    <div id="subPanelRede" hidden>
+      <div class="pref-card">
+        <div class="topbar" style="margin-bottom:8px">
+          <div>
+            <h3>Registros de Rede, IP e Localização</h3>
+            <div class="sub">Capturados na aba Registrar Presença.</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btnAtualizarRede" type="button">Atualizar</button>
+        </div>
+        <div class="table-scroll pres-table-wrap">
+          <table>
+            <thead>
+              <tr><th>Data/Hora</th><th>Participante</th><th>Tipo</th><th>Responsável</th><th>IP</th><th>Rede / Dispositivo</th><th>Localização</th></tr>
+            </thead>
+            <tbody id="redeBody"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="redeEmpty" hidden>Nenhum registro de rede capturado ainda.</div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="note">Controle de Presença · Arquitetura em Camadas · Supabase + GitHub Pages</footer>
+</div>
+
+<!-- IMPRESSÃO DE CARTEIRINHAS -->
+<div id="printSheet">
+  <div class="sheet-head no-print">
+    <h2 id="sheetTitle">QR Codes</h2>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span style="color:var(--muted);font-size:.88rem">Ctrl+P para imprimir / PDF</span>
+      <button class="btn btn-ghost" id="btnVoltarFolha" type="button">Voltar</button>
+    </div>
+  </div>
+  <div class="sheet-grid" id="sheetGrid"></div>
+</div>
+
+<!-- MODAL CONFIGURAR SUPABASE -->
+<div class="overlay" id="modalSupabase">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="msTitle">
+    <h2 id="msTitle">Conexão com Supabase</h2>
+    <p class="sub">Cole a URL e a Anon Key do seu projeto Supabase (ou edite <code>INFRAESTRUTURA/config.js</code>).</p>
+    <form id="formSupabase">
+      <label for="cfgSupaUrl">SUPABASE_URL *</label>
+      <input id="cfgSupaUrl" placeholder="https://seu-projeto.supabase.co" required>
+      <label for="cfgSupaKey">SUPABASE_ANON_KEY *</label>
+      <input id="cfgSupaKey" placeholder="eyJhbGciOi..." required>
+      <div class="row-actions">
+        <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+        <button class="btn btn-primary" type="submit">Salvar Conexão</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL PARTICIPANTE -->
+<div class="overlay" id="modalPart">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mpTitle">
+    <h2 id="mpTitle">Novo participante</h2>
+    <p class="sub" id="mpSub">Código e QR gerados ao salvar.</p>
+    <form id="formPart" novalidate>
+      <div class="form-grid">
+        <div class="full">
+          <label>Foto (opcional)</label>
+          <div class="photo-field">
+            <div class="photo-preview" id="fotoPreviewBox"><img id="fotoPreviewImg" alt="Foto" hidden><span id="fotoPreviewPh">Sem foto</span></div>
+            <div class="photo-btns">
+              <button class="btn btn-primary btn-sm" type="button" id="btnFotoCamera">Tirar foto</button>
+              <label class="btn btn-ghost btn-sm" for="fFoto" id="btnFotoPick">Escolher da galeria</label>
+              <button class="btn btn-danger btn-sm" type="button" id="btnFotoRemove" hidden>Remover</button>
+              <p class="photo-hint">Toque em Tirar foto para abrir a câmera, ou em Escolher da galeria.</p>
+              <p class="photo-err" id="fotoErr" role="alert"></p>
+            </div>
+            <div id="fotoCamBox" hidden style="width:100%;margin-top:8px">
+              <video id="fotoCamVideo" autoplay playsinline muted style="width:100%;max-height:220px;border-radius:10px;background:#000;object-fit:cover;display:block"></video>
+              <div class="row-actions" style="justify-content:flex-start;margin-top:8px">
+                <button class="btn btn-primary btn-sm" type="button" id="btnFotoCapturar">Capturar foto</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="btnFotoCamCancelar">Cancelar câmera</button>
+              </div>
+            </div>
+            <input class="file-input-hidden" id="fFotoCamera" type="file" accept="image/*" capture="environment">
+            <input class="file-input-hidden" id="fFoto" type="file" accept="image/*">
+          </div>
+        </div>
+        <div class="full"><label for="fNome">Nome Completo *</label><input id="fNome" required></div>
+        <div><label for="fTribo">Tribo *</label><select id="fTribo" required></select></div>
+        <div><label for="fNacao">Nação *</label><select id="fNacao" required></select></div>
+        <div class="full"><label for="fNasc">Data de Nascimento *</label><input id="fNasc" type="date" required></div>
+        <div class="full"><label for="fEndereco">Endereço *</label><input id="fEndereco" placeholder="Rua, número, bairro" required></div>
+        <div class="full"><label for="fObs">Observação *</label><textarea id="fObs" placeholder="Alergias, autorizações, observações gerais..." required></textarea></div>
+      </div>
+      <div class="err" id="formErr">Preencha todos os campos obrigatórios.</div>
+      <div class="row-actions">
+        <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+        <button class="btn btn-primary" type="submit">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL QR CODE -->
+<div class="overlay" id="modalQr">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mqTitle">
+    <h2 id="mqTitle">QR Code</h2>
+    <p class="sub" id="mqSub"></p>
+    <div class="qr-big"><div id="mqPhoto"></div><div class="frame" id="mqSvg"></div><div class="code" id="mqCode"></div></div>
+    <div class="detail-list" id="mqDetails"></div>
+    <div class="row-actions">
+      <button class="btn btn-ghost" type="button" id="btnQrDown">Baixar QR</button>
+      <button class="btn btn-ghost" type="button" id="btnQrCard">Baixar carteirinha</button>
+      <button class="btn btn-primary" type="button" id="btnQrPrint">Imprimir carteirinha</button>
+      <button class="btn btn-ghost" type="button" data-close>Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL DETALHE DO DIA -->
+<div class="overlay" id="modalDetalhePresenca">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mdParticipante">
+    <h2 id="mdParticipante">Participante</h2>
+    <p class="sub"><span class="mono" id="mdCodigo"></span> · <span id="mdData"></span></p>
+    <div class="detail-row"><span class="k">Reunião</span><span class="v" id="mdReuniao"></span></div>
+    <div class="detail-row"><span class="k">Status</span><span class="v" id="mdStatus"></span></div>
+    <div id="mdLista"></div>
+    <div class="row-actions" style="justify-content:flex-start;margin-top:10px">
+      <button class="btn btn-primary btn-sm" id="btnMdAddPres" type="button">+ Incluir presença</button>
+    </div>
+    <div class="box-section">
+      <label for="mdJustTexto">Justificativa do dia</label>
+      <textarea id="mdJustTexto" placeholder="Descreva o motivo (opcional)..."></textarea>
+      <label for="mdJustResp">Responsável pela justificativa</label>
+      <input id="mdJustResp" placeholder="Admin">
+      <label for="mdObsDiaTexto">Observação do dia</label>
+      <textarea id="mdObsDiaTexto" placeholder="Anotação geral sobre este dia (opcional)..."></textarea>
+      <div class="row-actions" style="justify-content:space-between">
+        <button class="btn btn-danger btn-sm" id="btnMdDelJust" type="button" hidden>Remover justificativa</button>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-ghost" type="button" data-close>Fechar</button>
+          <button class="btn btn-primary" id="btnMdSaveJustObs" type="button">Salvar alterações</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL PRESENÇA MANUAL -->
+<div class="overlay" id="modalManual">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mmTitle">
+    <h2 id="mmTitle">Registrar presença manual</h2>
+    <form id="formManual">
+      <label for="mPart">Participante</label><select id="mPart" required></select>
+      <div class="form-grid">
+        <div><label for="mData">Data</label><input id="mData" type="date" required></div>
+        <div><label for="mHora">Hora</label><input id="mHora" type="time" required></div>
+      </div>
+      <label for="mResp">Responsável pelo registro</label><input id="mResp" required>
+      <div class="row-actions"><button class="btn btn-ghost" type="button" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Registrar</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL PDF ORIENTAÇÃO -->
+<div class="overlay" id="modalPdfOrient">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mpdfTitle">
+    <h2 id="mpdfTitle">Exportar PDF (Folha A4)</h2>
+    <p class="sub">Escolha a orientação da página A4.</p>
+    <div class="row-actions" style="justify-content:center;gap:12px">
+      <button class="btn btn-primary" id="btnPdfRetrato" type="button">Vertical (Retrato)</button>
+      <button class="btn btn-ghost" id="btnPdfPaisagem" type="button">Horizontal (Paisagem)</button>
+      <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CONFIRMAÇÃO -->
+<div class="overlay" id="modalConfirm">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mcTitle">
+    <h2 id="mcTitle">Confirmar</h2><p class="sub" id="mcText"></p>
+    <div class="row-actions"><button class="btn btn-ghost" type="button" data-close>Cancelar</button><button class="btn btn-danger" id="btnConfirmYes" type="button">Confirmar</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- CAMADAS DO SISTEMA -->
+<script src="INFRAESTRUTURA/config.js"></script>
+<script src="INFRAESTRUTURA/security.js"></script>
+<script src="SERVICOSWEB/supabase-client.js"></script>
+<script src="SERVICOSWEB/network-geo-service.js"></script>
+<script src="SERVICOSWEB/qr-service.js"></script>
+<script src="BACKEND/repositories/db-repository.js"></script>
+<script src="BACKEND/services/auth-service.js"></script>
+<script src="BACKEND/services/attendance-service.js"></script>
+<script src="FRONTEND/js/ui-helpers.js"></script>
+<script src="FRONTEND/js/app.js"></script>
+</body>
+</html>
