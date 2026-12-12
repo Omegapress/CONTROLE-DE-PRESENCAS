@@ -89,15 +89,6 @@
 
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#166e46";
-    ctx.fillRect(0, 0, W, 118);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 28px system-ui,-apple-system,sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("CONTROLE DE PRESENÇA", W / 2, 56);
-    ctx.font = "600 18px system-ui,-apple-system,sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,.88)";
-    ctx.fillText((part.tribo || "") + (part.nacao ? " · " + part.nacao : ""), W / 2, 92);
 
     function drawRest() {
       ctx.fillStyle = "#16211a";
@@ -149,31 +140,41 @@
       toast("Carteirinha de " + part.nome + " baixada.");
     }
 
-    var cx = W / 2, cy = 224, rad = 76;
-    if (part.foto) {
-      var im = new Image();
-      im.onload = function () {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        ctx.clip();
-        var sc = Math.max((rad * 2) / im.width, (rad * 2) / im.height);
-        var dw = im.width * sc, dh = im.height * sc;
-        ctx.drawImage(im, cx - dw / 2, cy - dh / 2, dw, dh);
-        ctx.restore();
-        ctx.strokeStyle = "#dde3dd";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        ctx.stroke();
+    function drawParticipant() {
+      var cx = W / 2, cy = 224, rad = 76;
+      if (part.foto) {
+        var im = new Image();
+        im.onload = function () {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.clip();
+          var sc = Math.max((rad * 2) / im.width, (rad * 2) / im.height);
+          var dw = im.width * sc, dh = im.height * sc;
+          ctx.drawImage(im, cx - dw / 2, cy - dh / 2, dw, dh);
+          ctx.restore();
+          ctx.strokeStyle = "#dde3dd";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.stroke();
+          drawRest();
+        };
+        im.onerror = function () { drawInitials(); drawRest(); };
+        im.src = part.foto;
+      } else {
+        drawInitials();
         drawRest();
-      };
-      im.onerror = function () { drawInitials(); drawRest(); };
-      im.src = part.foto;
-    } else {
-      drawInitials();
-      drawRest();
+      }
     }
+
+    var headerImage = new Image();
+    headerImage.onload = function () {
+      ctx.drawImage(headerImage, (W - 118) / 2, 0, 118, 118);
+      drawParticipant();
+    };
+    headerImage.onerror = drawParticipant;
+    headerImage.src = "img/WhatsApp%20Image%202026-12-11%20at%2017.58.38%20(1).jpeg";
 
     function drawInitials() {
       ctx.fillStyle = "#e3f2e8";
