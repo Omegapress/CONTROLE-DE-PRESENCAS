@@ -146,10 +146,10 @@
     var cx = W / 2, cy = 232, rad = 64;
     var logo = new Image();
     logo.onload = function () {
-      var maxW = 190, maxH = 150;
+      var maxW = 220, maxH = 220;
       var scale = Math.min(maxW / logo.width, maxH / logo.height);
       var logoW = logo.width * scale, logoH = logo.height * scale;
-      ctx.drawImage(logo, (W - logoW) / 2, 8, logoW, logoH);
+      ctx.drawImage(logo, W - logoW - 20, 8, logoW, logoH);
       drawParticipantPhoto();
     };
     logo.onerror = drawParticipantPhoto;
