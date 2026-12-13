@@ -5,6 +5,8 @@
 (function (global) {
   "use strict";
 
+  var pendingPublicEntries = {};
+
   function baseVazia() {
     return {
       participantes: [],
@@ -116,15 +118,24 @@
     if (!client) {
       return Promise.reject(new Error("Conexão com Supabase não configurada."));
     }
+    var iso = String(registro && registro.data || "").slice(0, 10);
+    var partId = registro && registro.participanteId;
+    var lockKey = tipo + "|" + partId + "|" + iso;
+    if (pendingPublicEntries[lockKey]) {
+      return Promise.reject(new Error(tipo === "presenca"
+        ? "A presença desta pessoa já está sendo registrada."
+        : "A justificativa desta pessoa já está sendo enviada."));
+    }
+    pendingPublicEntries[lockKey] = true;
+
     return loadAll().then(function (latest) {
-      var iso = String(registro && registro.data || "").slice(0, 10);
-      var partId = registro && registro.participanteId;
       var jaExiste = tipo === "presenca"
         ? latest.presencas.some(function (pr) { return pr.participanteId === partId && String(pr.data || "").slice(0, 10) === iso; })
         : tipo === "justificativa"
           ? latest.justificativas.some(function (j) { return j.participanteId === partId && String(j.data || "").slice(0, 10) === iso; })
           : false;
       if (jaExiste) {
+        delete pendingPublicEntries[lockKey];
         throw new Error(tipo === "presenca"
           ? "A presença desta pessoa já foi registrada hoje."
           : "A justificativa desta pessoa já foi registrada hoje.");
@@ -136,9 +147,17 @@
           p_rede: redeInfo || null
         })
         .then(function (res) {
+          delete pendingPublicEntries[lockKey];
           if (res.error) throw res.error;
           return true;
+        })
+        .catch(function (err) {
+          delete pendingPublicEntries[lockKey];
+          throw err;
         });
+    }).catch(function (err) {
+      delete pendingPublicEntries[lockKey];
+      throw err;
     });
   }
 

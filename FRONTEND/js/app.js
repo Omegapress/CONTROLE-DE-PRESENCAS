@@ -174,6 +174,8 @@
   /* REGISTRAR PRESENÇA (QR + JUSTIFICATIVAS + REDE/IP/GPS) */
   var camStream = null, scanTimer = null, lastScanAt = {}, recentSession = [];
   var COOLDOWN_MS = (global.APP_INFRA_CONFIG && global.APP_INFRA_CONFIG.QR_COOLDOWN_MS) || 6000;
+  var presencasEmEnvio = {};
+  var justificativasEmEnvio = {};
 
   function setRegTab(w) {
     $("tabRegLeitura").setAttribute("aria-selected", w === "leitura" ? "true" : "false");
@@ -196,7 +198,7 @@
     db.participantes.slice().sort(function (a, b) { return a.nome.localeCompare(b.nome); }).forEach(function (p) {
       var o = document.createElement("option");
       o.value = p.id;
-      o.textContent = p.nome + " (" + p.codigo + ")";
+      o.textContent = p.tribo ? p.nome + " — " + p.tribo : p.nome;
       sel.appendChild(o);
     });
     if (cur) sel.value = cur;
@@ -291,8 +293,22 @@
       responsavel: resp,
       reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
     };
+
+    var presencaLock = "presenca|" + part.id + "|" + dataHoje;
+    if (Att.temPresencaNoDia(db, part.id, dataHoje)) {
+      setReaderBanner("A PRESENÇA DE " + part.nome + " (" + part.codigo + ") JÁ FOI REGISTRADA NO DIA.", "warn");
+      toast("Presença já registrada hoje.");
+      return;
+    }
+    if (presencasEmEnvio[presencaLock]) {
+      setReaderBanner("A PRESENÇA DE " + part.nome + " (" + part.codigo + ") JÁ ESTÁ SENDO REGISTRADA.", "warn");
+      return;
+    }
+
+    presencasEmEnvio[presencaLock] = true;
     refreshDbFromServer().then(function () {
       if (Att.temPresencaNoDia(db, part.id, dataHoje)) {
+        delete presencasEmEnvio[presencaLock];
         setReaderBanner("A PRESENÇA DE " + part.nome + " (" + part.codigo + ") JÁ FOI REGISTRADA NO DIA.", "warn");
         toast("Presença já registrada hoje.");
         return;
@@ -301,6 +317,7 @@
       var now = Date.now(), last = lastScanAt[part.codigo] || 0;
       if (!opts.skipCooldown && now - last < COOLDOWN_MS) {
         var waitS = Math.ceil((COOLDOWN_MS - (now - last)) / 1000);
+        delete presencasEmEnvio[presencaLock];
         setReaderBanner("Aguarde " + waitS + "s para ler " + part.nome + " (" + part.codigo + ") novamente.", "warn");
         return;
       }
@@ -308,6 +325,7 @@
       lastScanAt[part.codigo] = now;
       var netPayload = buildNetworkPayload(part, "Presença", resp, dataHoje, hora);
       global.DbRepository.registerPublicEntry("presenca", rec, netPayload).then(function () {
+        delete presencasEmEnvio[presencaLock];
         db.presencas.push(rec);
         recentSession.unshift({ nome: part.nome, codigo: part.codigo, hora: hora, responsavel: resp, tipo: "Presença" });
         renderRecentConfirmations();
@@ -316,6 +334,7 @@
         toast("Presença de " + part.nome + " salva!");
         if (opts.clearManual) $("manualCodeInput").value = "";
       }).catch(function (err) {
+        delete presencasEmEnvio[presencaLock];
         delete lastScanAt[part.codigo];
         setReaderBanner((err && err.message) || "Erro ao salvar no banco: verifique a conexão.", "err");
       });
@@ -343,14 +362,29 @@
       texto: texto,
       reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
     };
+
+    var justificativaLock = "justificativa|" + part.id + "|" + hoje;
+    if (Att.temJustificativaNoDia(db, part.id, hoje)) {
+      setReaderBanner("A JUSTIFICATIVA DE " + part.nome + " (" + part.codigo + ") JÁ FOI ENVIADA NO DIA.", "warn");
+      toast("Justificativa já enviada hoje.");
+      return;
+    }
+    if (justificativasEmEnvio[justificativaLock]) {
+      setReaderBanner("A JUSTIFICATIVA DE " + part.nome + " (" + part.codigo + ") JÁ ESTÁ SENDO ENVIADA.", "warn");
+      return;
+    }
+
+    justificativasEmEnvio[justificativaLock] = true;
     refreshDbFromServer().then(function () {
       if (Att.temJustificativaNoDia(db, part.id, hoje)) {
+        delete justificativasEmEnvio[justificativaLock];
         setReaderBanner("A JUSTIFICATIVA DE " + part.nome + " (" + part.codigo + ") JÁ FOI ENVIADA NO DIA.", "warn");
         toast("Justificativa já enviada hoje.");
         return;
       }
       var netPayload = buildNetworkPayload(part, "Justificativa", resp, hoje, hora);
       global.DbRepository.registerPublicEntry("justificativa", rec, netPayload).then(function () {
+        delete justificativasEmEnvio[justificativaLock];
         db.justificativas.push(rec);
         $("justTexto").value = "";
         recentSession.unshift({ nome: part.nome, codigo: part.codigo, hora: hora, responsavel: resp, tipo: "Justificativa" });
@@ -358,6 +392,7 @@
         setReaderBanner("JUSTIFICATIVA REGISTRADA: " + part.nome + " (" + part.codigo + ")", "warn");
         toast("Justificativa salva.");
       }).catch(function (err) {
+        delete justificativasEmEnvio[justificativaLock];
         setReaderBanner((err && err.message) || "Erro ao salvar justificativa.", "err");
       });
     });
