@@ -281,13 +281,6 @@
       return;
     }
 
-    var now = Date.now(), last = lastScanAt[part.codigo] || 0;
-    if (!opts.skipCooldown && now - last < COOLDOWN_MS) {
-      var waitS = Math.ceil((COOLDOWN_MS - (now - last)) / 1000);
-      setReaderBanner("Aguarde " + waitS + "s para ler " + part.nome + " (" + part.codigo + ") novamente.", "warn");
-      return;
-    }
-
     var dataHoje = Att.hojeStr(), hora = Att.horaStr();
     var rec = {
       id: Att.uid(),
@@ -298,21 +291,34 @@
       responsavel: resp,
       reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
     };
+    refreshDbFromServer().then(function () {
+      if (Att.temPresencaNoDia(db, part.id, dataHoje)) {
+        setReaderBanner("A PRESENÇA DE " + part.nome + " (" + part.codigo + ") JÁ FOI REGISTRADA NO DIA.", "warn");
+        toast("Presença já registrada hoje.");
+        return;
+      }
 
-    lastScanAt[part.codigo] = now;
-    var netPayload = buildNetworkPayload(part, "Presença", resp, dataHoje, hora);
+      var now = Date.now(), last = lastScanAt[part.codigo] || 0;
+      if (!opts.skipCooldown && now - last < COOLDOWN_MS) {
+        var waitS = Math.ceil((COOLDOWN_MS - (now - last)) / 1000);
+        setReaderBanner("Aguarde " + waitS + "s para ler " + part.nome + " (" + part.codigo + ") novamente.", "warn");
+        return;
+      }
 
-    global.DbRepository.registerPublicEntry("presenca", rec, netPayload).then(function () {
-      db.presencas.push(rec);
-      recentSession.unshift({ nome: part.nome, codigo: part.codigo, hora: hora, responsavel: resp, tipo: "Presença" });
-      renderRecentConfirmations();
-      var prefix = Att.isScheduledMeetingDay(dataHoje) ? "PRESENÇA CONFIRMADA: " : "PRESENÇA EM DIA EXTRA: ";
-      setReaderBanner(prefix + part.nome + " (" + part.codigo + ") às " + hora, "ok");
-      toast("Presença de " + part.nome + " salva!");
-      if (opts.clearManual) $("manualCodeInput").value = "";
-    }).catch(function (err) {
-      delete lastScanAt[part.codigo];
-      setReaderBanner("Erro ao salvar no banco: " + ((err && err.message) || "verifique a conexão."), "err");
+      lastScanAt[part.codigo] = now;
+      var netPayload = buildNetworkPayload(part, "Presença", resp, dataHoje, hora);
+      global.DbRepository.registerPublicEntry("presenca", rec, netPayload).then(function () {
+        db.presencas.push(rec);
+        recentSession.unshift({ nome: part.nome, codigo: part.codigo, hora: hora, responsavel: resp, tipo: "Presença" });
+        renderRecentConfirmations();
+        var prefix = Att.isScheduledMeetingDay(db, dataHoje) ? "PRESENÇA CONFIRMADA: " : "PRESENÇA EM DIA EXTRA: ";
+        setReaderBanner(prefix + part.nome + " (" + part.codigo + ") às " + hora, "ok");
+        toast("Presença de " + part.nome + " salva!");
+        if (opts.clearManual) $("manualCodeInput").value = "";
+      }).catch(function (err) {
+        delete lastScanAt[part.codigo];
+        setReaderBanner((err && err.message) || "Erro ao salvar no banco: verifique a conexão.", "err");
+      });
     });
   }
 
@@ -337,17 +343,23 @@
       texto: texto,
       reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
     };
-    var netPayload = buildNetworkPayload(part, "Justificativa", resp, hoje, hora);
-
-    global.DbRepository.registerPublicEntry("justificativa", rec, netPayload).then(function () {
-      db.justificativas.push(rec);
-      $("justTexto").value = "";
-      recentSession.unshift({ nome: part.nome, codigo: part.codigo, hora: hora, responsavel: resp, tipo: "Justificativa" });
-      renderRecentConfirmations();
-      setReaderBanner("JUSTIFICATIVA REGISTRADA: " + part.nome + " (" + part.codigo + ")", "warn");
-      toast("Justificativa salva.");
-    }).catch(function (err) {
-      setReaderBanner("Erro ao salvar justificativa: " + ((err && err.message) || ""), "err");
+    refreshDbFromServer().then(function () {
+      if (Att.temJustificativaNoDia(db, part.id, hoje)) {
+        setReaderBanner("A JUSTIFICATIVA DE " + part.nome + " (" + part.codigo + ") JÁ FOI ENVIADA NO DIA.", "warn");
+        toast("Justificativa já enviada hoje.");
+        return;
+      }
+      var netPayload = buildNetworkPayload(part, "Justificativa", resp, hoje, hora);
+      global.DbRepository.registerPublicEntry("justificativa", rec, netPayload).then(function () {
+        db.justificativas.push(rec);
+        $("justTexto").value = "";
+        recentSession.unshift({ nome: part.nome, codigo: part.codigo, hora: hora, responsavel: resp, tipo: "Justificativa" });
+        renderRecentConfirmations();
+        setReaderBanner("JUSTIFICATIVA REGISTRADA: " + part.nome + " (" + part.codigo + ")", "warn");
+        toast("Justificativa salva.");
+      }).catch(function (err) {
+        setReaderBanner((err && err.message) || "Erro ao salvar justificativa.", "err");
+      });
     });
   });
 
@@ -763,31 +775,43 @@
   $("btnMdAddPres").addEventListener("click", function () {
     var part = partById(modalDayState.partId);
     if (!part || !modalDayState.iso) return;
-    db.presencas.push({
-      id: Att.uid(), participanteId: part.id, codigo: part.codigo, data: modalDayState.iso, hora: Att.horaStr(),
-      responsavel: (currentAdminUser || "Admin") + " (gerencial)", reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
+    refreshDbFromServer().then(function () {
+      if (Att.temPresencaNoDia(db, part.id, modalDayState.iso)) {
+        toast("Presença já registrada neste dia.");
+        return;
+      }
+      db.presencas.push({
+        id: Att.uid(), participanteId: part.id, codigo: part.codigo, data: modalDayState.iso, hora: Att.horaStr(),
+        responsavel: (currentAdminUser || "Admin") + " (gerencial)", reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
+      });
+      persistDb().then(function () { renderAll(); abrirDetalhe(part, modalDayState.iso); toast("Presença incluída."); });
     });
-    persistDb().then(function () { renderAll(); abrirDetalhe(part, modalDayState.iso); toast("Presença incluída."); });
   });
 
   $("btnMdSaveJustObs").addEventListener("click", function () {
     var part = partById(modalDayState.partId), iso = modalDayState.iso;
     if (!part || !iso) return;
     var jTxt = $("mdJustTexto").value.trim(), jResp = $("mdJustResp").value.trim() || currentAdminUser || "Admin", obsTxt = $("mdObsDiaTexto").value.trim();
-    var existing = Att.getJustificativa(db, part.id, iso);
-    if (jTxt) {
-      if (existing) { existing.texto = jTxt; existing.responsavel = jResp; existing.reuniao = db.preferencias.nomeReuniao || "Reunião Geral"; }
-      else {
-        db.justificativas.push({
-          id: Att.uid(), participanteId: part.id, codigo: part.codigo, data: iso, hora: Att.horaStr(),
-          responsavel: jResp, texto: jTxt, reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
-        });
+    refreshDbFromServer().then(function () {
+      var existing = Att.getJustificativa(db, part.id, iso);
+      if (jTxt && !existing && Att.temJustificativaNoDia(db, part.id, iso)) {
+        toast("Justificativa já registrada neste dia.");
+        return;
       }
-    } else if (existing) {
-      db.justificativas = db.justificativas.filter(function (x) { return !(x.participanteId === part.id && x.data === iso); });
-    }
-    Att.setObsDia(db, part.id, iso, obsTxt);
-    persistDb().then(function () { renderAll(); abrirDetalhe(part, iso); toast("Justificativa e observação salvas."); });
+      if (jTxt) {
+        if (existing) { existing.texto = jTxt; existing.responsavel = jResp; existing.reuniao = db.preferencias.nomeReuniao || "Reunião Geral"; }
+        else {
+          db.justificativas.push({
+            id: Att.uid(), participanteId: part.id, codigo: part.codigo, data: iso, hora: Att.horaStr(),
+            responsavel: jResp, texto: jTxt, reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
+          });
+        }
+      } else if (existing) {
+        db.justificativas = db.justificativas.filter(function (x) { return !(x.participanteId === part.id && x.data === iso); });
+      }
+      Att.setObsDia(db, part.id, iso, obsTxt);
+      persistDb().then(function () { renderAll(); abrirDetalhe(part, iso); toast("Justificativa e observação salvas."); });
+    });
   });
 
   $("btnMdDelJust").addEventListener("click", function () {
@@ -1172,12 +1196,19 @@
     ev.preventDefault();
     var p = partById($("mPart").value);
     if (!p) return;
-    db.presencas.push({
-      id: Att.uid(), participanteId: p.id, codigo: p.codigo, data: $("mData").value || Att.hojeStr(),
-      hora: $("mHora").value || Att.horaStr(), responsavel: $("mResp").value.trim() || currentAdminUser || "Admin",
-      reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
+    var data = $("mData").value || Att.hojeStr();
+    refreshDbFromServer().then(function () {
+      if (Att.temPresencaNoDia(db, p.id, data)) {
+        toast("Presença já registrada neste dia.");
+        return;
+      }
+      db.presencas.push({
+        id: Att.uid(), participanteId: p.id, codigo: p.codigo, data: data,
+        hora: $("mHora").value || Att.horaStr(), responsavel: $("mResp").value.trim() || currentAdminUser || "Admin",
+        reuniao: db.preferencias.nomeReuniao || "Reunião Geral"
+      });
+      persistDb().then(function () { closeModal($("modalManual")); renderAll(); toast("Presença adicionada."); });
     });
-    persistDb().then(function () { closeModal($("modalManual")); renderAll(); toast("Presença adicionada."); });
   });
 
   /* PREFERÊNCIAS (REUNIÕES, AJUSTES, CADASTROS BASE, USUÁRIOS CRUD, REDE E LOCALIZAÇÃO) */

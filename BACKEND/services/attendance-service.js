@@ -184,6 +184,18 @@
     return null;
   }
 
+  function temPresencaNoDia(db, partId, iso) {
+    return db.presencas.some(function (pr) {
+      return pr.participanteId === partId && dataIsoSimples(pr.data) === dataIsoSimples(iso);
+    });
+  }
+
+  function temJustificativaNoDia(db, partId, iso) {
+    return db.justificativas.some(function (j) {
+      return j.participanteId === partId && dataIsoSimples(j.data) === dataIsoSimples(iso);
+    });
+  }
+
   function getObsDia(db, partId, iso) {
     for (var i = 0; i < db.observacoesDia.length; i++) {
       if (db.observacoesDia[i].participanteId === partId && dataIsoSimples(db.observacoesDia[i].data) === iso) {
@@ -413,6 +425,8 @@
     meetingNameForDay: meetingNameForDay,
     cadastroEfetivo: cadastroEfetivo,
     getJustificativa: getJustificativa,
+    temPresencaNoDia: temPresencaNoDia,
+    temJustificativaNoDia: temJustificativaNoDia,
     getObsDia: getObsDia,
     setObsDia: setObsDia,
     getCellInfo: getCellInfo,

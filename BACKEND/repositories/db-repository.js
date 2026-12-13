@@ -116,16 +116,30 @@
     if (!client) {
       return Promise.reject(new Error("Conexão com Supabase não configurada."));
     }
-    return client
-      .rpc("registrar_leitura_publica", {
-        p_tipo: tipo,
-        p_registro: registro,
-        p_rede: redeInfo || null
-      })
-      .then(function (res) {
-        if (res.error) throw res.error;
-        return true;
-      });
+    return loadAll().then(function (latest) {
+      var iso = String(registro && registro.data || "").slice(0, 10);
+      var partId = registro && registro.participanteId;
+      var jaExiste = tipo === "presenca"
+        ? latest.presencas.some(function (pr) { return pr.participanteId === partId && String(pr.data || "").slice(0, 10) === iso; })
+        : tipo === "justificativa"
+          ? latest.justificativas.some(function (j) { return j.participanteId === partId && String(j.data || "").slice(0, 10) === iso; })
+          : false;
+      if (jaExiste) {
+        throw new Error(tipo === "presenca"
+          ? "A presença desta pessoa já foi registrada hoje."
+          : "A justificativa desta pessoa já foi registrada hoje.");
+      }
+      return client
+        .rpc("registrar_leitura_publica", {
+          p_tipo: tipo,
+          p_registro: registro,
+          p_rede: redeInfo || null
+        })
+        .then(function (res) {
+          if (res.error) throw res.error;
+          return true;
+        });
+    });
   }
 
   function listNetworkLogs(limit) {
